@@ -66,7 +66,7 @@ object VirtualVolumeController {
         val attenuationDb = when {
             value == 0 -> 0f
             value <= ULTRA_LOW_MAX ->
-                ((ULTRA_LOW_MAX - value).toFloat() / (ULTRA_LOW_MAX - 1)) * 45f
+                ((ULTRA_LOW_MAX - value + 1).toFloat() / ULTRA_LOW_MAX) * 45f
             else -> 0f
         }
 
