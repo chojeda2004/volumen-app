@@ -2,6 +2,8 @@ package pe.oro.ultralowvolume
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.ComponentName
+import android.content.Intent
 import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -37,6 +39,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvWarning: TextView
     private lateinit var switchEnable: MaterialSwitch
     private lateinit var sliderAttenuation: Slider
+    private lateinit var tvCustomVolValue: TextView
+    private lateinit var tvAccessibilityStatus: TextView
+    private lateinit var sliderCustomVolume: Slider
+    private lateinit var btnEnableCustomVolume: MaterialButton
     private lateinit var tvSystemVolValue: TextView
     private lateinit var sliderSystemVol: Slider
     private lateinit var btnSetMinSystem: MaterialButton
@@ -71,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         bindViews()
         setupListeners()
         requestNotificationPermissionIfNeeded()
+        refreshCustomVolumeUi()
     }
 
     override fun onStart() {
@@ -82,6 +89,11 @@ class MainActivity : AppCompatActivity() {
             volumeObserver
         )
         refreshSystemVolumeUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::tvAccessibilityStatus.isInitialized) refreshCustomVolumeUi()
     }
 
     override fun onStop() {
@@ -97,6 +109,10 @@ class MainActivity : AppCompatActivity() {
         tvWarning = findViewById(R.id.tvWarning)
         switchEnable = findViewById(R.id.switchEnable)
         sliderAttenuation = findViewById(R.id.sliderAttenuation)
+        tvCustomVolValue = findViewById(R.id.tvCustomVolValue)
+        tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
+        sliderCustomVolume = findViewById(R.id.sliderCustomVolume)
+        btnEnableCustomVolume = findViewById(R.id.btnEnableCustomVolume)
         tvSystemVolValue = findViewById(R.id.tvSystemVolValue)
         sliderSystemVol = findViewById(R.id.sliderSystemVol)
         btnSetMinSystem = findViewById(R.id.btnSetMinSystem)
@@ -139,6 +155,18 @@ class MainActivity : AppCompatActivity() {
             } else {
                 AttenuatorPrefs.save(this, false, sliderAttenuation.value, selectedMode)
             }
+        }
+
+        sliderCustomVolume.addOnChangeListener { _, value, fromUser ->
+            if (fromUser) {
+                val percent = value.roundToInt().coerceIn(0, 100)
+                tvCustomVolValue.text = "$percent%"
+                VirtualVolumeController.apply(this, audioManager, percent)
+            }
+        }
+
+        btnEnableCustomVolume.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
         sliderSystemVol.addOnChangeListener { _, value, fromUser ->
@@ -203,6 +231,34 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvWarning.visibility = View.GONE
         }
+    }
+
+    private fun refreshCustomVolumeUi() {
+        if (!::sliderCustomVolume.isInitialized) return
+
+        val percent = VirtualVolumeController.currentPercent(this, audioManager)
+        isUpdatingUi = true
+        sliderCustomVolume.value = percent.toFloat()
+        tvCustomVolValue.text = "$percent%"
+
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty().split(':')
+        val expected = ComponentName(this, VolumeKeyAccessibilityService::class.java).flattenToString()
+        val serviceEnabled = enabledServices.any { it.equals(expected, ignoreCase = true) }
+
+        tvAccessibilityStatus.text = if (serviceEnabled) {
+            "Barra personalizada activada. Los botones físicos controlan esta barra."
+        } else {
+            "Activa el servicio para reemplazar el panel que aparece al pulsar volumen."
+        }
+        btnEnableCustomVolume.text = if (serviceEnabled) {
+            "Configurar barra personalizada"
+        } else {
+            "Activar barra personalizada"
+        }
+        isUpdatingUi = false
     }
 
     private fun refreshSystemVolumeUi() {
