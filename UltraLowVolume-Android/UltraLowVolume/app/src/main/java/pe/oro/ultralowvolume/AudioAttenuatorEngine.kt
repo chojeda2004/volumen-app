@@ -47,7 +47,7 @@ class AudioAttenuatorEngine {
                 dynamicsOk = true
             } catch (e: Throwable) {
                 releaseDynamics()
-                warnings.add("DynamicsProcessing no disponible en este equipo (\${e.javaClass.simpleName}).")
+                warnings.add("DynamicsProcessing no disponible en este equipo (${e.javaClass.simpleName}).")
             }
         } else if (wantDynamics) {
             warnings.add("DynamicsProcessing requiere Android 9 o superior.")
@@ -79,13 +79,13 @@ class AudioAttenuatorEngine {
 
                 if (!dynamicsOk && requestedDb > eqMaxDb + 0.5f) {
                     warnings.add(
-                        "Este teléfono limita el ecualizador a \${eqMaxDb.roundToInt()} dB; " +
-                            "no se pudo aplicar toda la atenuación solicitada (\${requestedDb.roundToInt()} dB)."
+                        "Este teléfono limita el ecualizador a ${eqMaxDb.roundToInt()} dB; " +
+                            "no se pudo aplicar toda la atenuación solicitada (${requestedDb.roundToInt()} dB)."
                     )
                 }
             } catch (e: Throwable) {
                 releaseEqualizer()
-                warnings.add("El ecualizador global está bloqueado por el sistema (\${e.javaClass.simpleName}).")
+                warnings.add("El ecualizador global está bloqueado por el sistema (${e.javaClass.simpleName}).")
             }
         } else {
             releaseEqualizer()
@@ -97,9 +97,9 @@ class AudioAttenuatorEngine {
         }
 
         val backendLabel = when {
-            dynamicsOk && eqOk -> "Doble: DSP + EQ (\${requestedDb.roundToInt()} dB solicitados)"
-            dynamicsOk -> "DynamicsProcessing (-\${requestedDb.roundToInt()} dB)"
-            eqOk -> "Ecualizador global (-\${actualEqDb.roundToInt()} dB)"
+            dynamicsOk && eqOk -> "Doble: DSP + EQ (${requestedDb.roundToInt()} dB solicitados)"
+            dynamicsOk -> "DynamicsProcessing (-${requestedDb.roundToInt()} dB)"
+            eqOk -> "Ecualizador global (-${actualEqDb.roundToInt()} dB)"
             else -> "Sin efecto global activo"
         }
 
