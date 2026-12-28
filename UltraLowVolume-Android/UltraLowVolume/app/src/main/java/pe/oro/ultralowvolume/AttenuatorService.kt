@@ -220,7 +220,18 @@ class AttenuatorService : Service() {
             if (enabled) {
                 ContextCompat.startForegroundService(context, intent)
             } else {
-                context.startService(intent)
+                // Stop the running service directly. Starting a background service
+                // only to disable audio effects can be rejected by modern Android.
+                AttenuatorPrefs.save(context, false, db, mode)
+                context.stopService(intent)
+                updateState(
+                    AttenuatorState(
+                        enabled = false,
+                        attenuationDb = db.coerceIn(0f, 45f),
+                        mode = mode,
+                        activeBackend = "Inactivo"
+                    )
+                )
             }
         }
 
