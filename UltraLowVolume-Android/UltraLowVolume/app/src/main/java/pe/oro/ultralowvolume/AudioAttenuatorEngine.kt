@@ -4,11 +4,12 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.os.Build
 import androidx.annotation.RequiresApi
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Applies system-wide negative gain on Android's global output mix (audioSessionId = 0)
- * so media volume can go significantly quieter than the hardware/OS minimum step.
+ * Attempts to attenuate Android's global output mix (audioSessionId = 0).
+ * Device vendors may reject global effects; callers must inspect warning/state.
  */
 class AudioAttenuatorEngine {
 
@@ -22,9 +23,9 @@ class AudioAttenuatorEngine {
 
     @Synchronized
     fun apply(enabled: Boolean, attenuationDb: Float, mode: EngineMode): ApplyResult {
-        val clampedDb = attenuationDb.coerceIn(0f, 45f)
+        val requestedDb = attenuationDb.coerceIn(0f, 45f)
 
-        if (!enabled || clampedDb < 0.5f) {
+        if (!enabled || requestedDb < 0.5f) {
             release()
             return ApplyResult(activeBackend = "Inactivo", warning = null)
         }
@@ -32,60 +33,74 @@ class AudioAttenuatorEngine {
         val warnings = mutableListOf<String>()
         var dynamicsOk = false
         var eqOk = false
+        var actualEqDb = 0f
+        var eqMaxDb = 0f
 
-        val wantDynamics = mode == EngineMode.DYNAMICS || mode == EngineMode.COMBINED
-        val wantEq = mode == EngineMode.EQUALIZER || mode == EngineMode.COMBINED
+        val wantDynamics = mode != EngineMode.EQUALIZER
+        val wantEq = mode != EngineMode.DYNAMICS
 
-        if (wantDynamics) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                try {
-                    val dp = ensureDynamics()
-                    dp.setInputGainAllChannelsTo(-clampedDb)
-                    dp.enabled = true
-                    dynamicsOk = true
-                } catch (e: Throwable) {
-                    releaseDynamics()
-                    warnings.add("DynamicsProcessing no disponible en este equipo (${e.javaClass.simpleName}).")
-                }
-            } else {
-                warnings.add("DynamicsProcessing requiere Android 9 o superior.")
+        if (wantDynamics && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val dp = ensureDynamics()
+                dp.setInputGainAllChannelsTo(-requestedDb)
+                dp.enabled = true
+                dynamicsOk = true
+            } catch (e: Throwable) {
+                releaseDynamics()
+                warnings.add("DynamicsProcessing no disponible en este equipo (\${e.javaClass.simpleName}).")
             }
+        } else if (wantDynamics) {
+            warnings.add("DynamicsProcessing requiere Android 9 o superior.")
         } else {
             releaseDynamics()
         }
 
-        // Fall back to Equalizer automatically if Dynamics failed in DYNAMICS mode
         val shouldUseEq = wantEq || (mode == EngineMode.DYNAMICS && !dynamicsOk)
         if (shouldUseEq) {
             try {
                 val eq = ensureEqualizer()
-                val range = eq.bandLevelRange
-                val minMb = range[0].toInt() // Typically -1500 mB (-15 dB)
-                val targetMb = if (mode == EngineMode.COMBINED && dynamicsOk) {
-                    val extraRatio = (clampedDb / 45f).coerceIn(0f, 1f)
-                    (minMb * extraRatio).roundToInt()
+                val minMb = eq.bandLevelRange[0].toInt()
+                eqMaxDb = abs(minMb.toFloat()) / 100f
+
+                if (mode == EngineMode.COMBINED && dynamicsOk) {
+                    actualEqDb = requestedDb.coerceAtMost(eqMaxDb)
+                    val remainingForDynamics = (requestedDb - actualEqDb).coerceAtLeast(0f)
+                    dynamics?.setInputGainAllChannelsTo(-remainingForDynamics)
                 } else {
-                    (-clampedDb * 100f).roundToInt().coerceIn(minMb, 0)
+                    actualEqDb = requestedDb.coerceAtMost(eqMaxDb)
                 }
-                val bands = eq.numberOfBands
-                for (band in 0 until bands) {
+
+                val targetMb = (-actualEqDb * 100f).roundToInt().coerceIn(minMb, 0)
+                for (band in 0 until eq.numberOfBands) {
                     eq.setBandLevel(band.toShort(), targetMb.toShort())
                 }
                 eq.enabled = true
                 eqOk = true
+
+                if (!dynamicsOk && requestedDb > eqMaxDb + 0.5f) {
+                    warnings.add(
+                        "Este teléfono limita el ecualizador a \${eqMaxDb.roundToInt()} dB; " +
+                            "no se pudo aplicar toda la atenuación solicitada (\${requestedDb.roundToInt()} dB)."
+                    )
+                }
             } catch (e: Throwable) {
                 releaseEqualizer()
-                warnings.add("Ecualizador global bloqueado por el sistema (${e.javaClass.simpleName}).")
+                warnings.add("El ecualizador global está bloqueado por el sistema (\${e.javaClass.simpleName}).")
             }
         } else {
             releaseEqualizer()
         }
 
+        // If combined mode cannot create the EQ, Dynamics still applies the full request.
+        if (mode == EngineMode.COMBINED && !eqOk && dynamicsOk) {
+            runCatching { dynamics?.setInputGainAllChannelsTo(-requestedDb) }
+        }
+
         val backendLabel = when {
-            dynamicsOk && eqOk -> "Doble (Dynamics -${clampedDb.roundToInt()} dB + EQ)"
-            dynamicsOk -> "DynamicsProcessing (-${clampedDb.roundToInt()} dB)"
-            eqOk -> "Ecualizador global (respaldo)"
-            else -> "Sin efecto activo"
+            dynamicsOk && eqOk -> "Doble: DSP + EQ (\${requestedDb.roundToInt()} dB solicitados)"
+            dynamicsOk -> "DynamicsProcessing (-\${requestedDb.roundToInt()} dB)"
+            eqOk -> "Ecualizador global (-\${actualEqDb.roundToInt()} dB)"
+            else -> "Sin efecto global activo"
         }
 
         return ApplyResult(
@@ -96,31 +111,23 @@ class AudioAttenuatorEngine {
 
     @RequiresApi(Build.VERSION_CODES.P)
     private fun ensureDynamics(): DynamicsProcessing {
-        val existing = dynamics
-        if (existing != null) return existing
+        dynamics?.let { return it }
 
         val config = DynamicsProcessing.Config.Builder(
             DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-            1,
+            2,
             false, 0,
             false, 0,
             false, 0,
             false
         ).build()
 
-        // Priority 0, audioSessionId 0 = global output mix
-        val created = DynamicsProcessing(0, 0, config)
-        dynamics = created
-        return created
+        return DynamicsProcessing(0, 0, config).also { dynamics = it }
     }
 
     private fun ensureEqualizer(): Equalizer {
-        val existing = equalizer
-        if (existing != null) return existing
-
-        val created = Equalizer(0, 0)
-        equalizer = created
-        return created
+        equalizer?.let { return it }
+        return Equalizer(0, 0).also { equalizer = it }
     }
 
     private fun releaseDynamics() {
