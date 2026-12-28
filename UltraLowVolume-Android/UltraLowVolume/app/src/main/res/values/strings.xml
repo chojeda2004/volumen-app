@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Volumen Ultra Bajo</string>
     <string name="tile_label">Ultra Bajo</string>
+    <string name="accessibility_service_label">Barra de volumen personalizada</string>
+    <string name="accessibility_service_description">Captura únicamente las teclas físicas de volumen para mostrar el control personalizado de Volumen Ultra Bajo. No lee el contenido de la pantalla ni las acciones de otras aplicaciones.</string>
 </resources>
