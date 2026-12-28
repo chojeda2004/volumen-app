@@ -55,7 +55,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
         // Consume both DOWN and UP, otherwise Android may also open its own panel.
         if (event.action == KeyEvent.ACTION_DOWN) {
-            val current = VirtualVolumeController.currentPercent(this, audioManager)
+            val current = pendingPercent ?: VirtualVolumeController.currentPercent(this, audioManager)
             val step = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 2 else -2
             val next = (current + step).coerceIn(0, 100)
 
