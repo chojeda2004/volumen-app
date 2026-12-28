@@ -71,20 +71,24 @@ object VirtualVolumeController {
         }
 
         if (attenuationDb >= 0.5f) {
-            AttenuatorService.applyConfig(
-                context = context,
-                enabled = true,
-                db = attenuationDb,
-                mode = saved.mode
-            )
+            runCatching {
+                AttenuatorService.applyConfig(
+                    context = context,
+                    enabled = true,
+                    db = attenuationDb,
+                    mode = saved.mode
+                )
+            }
         } else {
             // Keep the last manual dB value saved, but disable its global effect.
-            AttenuatorService.applyConfig(
-                context = context,
-                enabled = false,
-                db = saved.attenuationDb,
-                mode = saved.mode
-            )
+            runCatching {
+                AttenuatorService.applyConfig(
+                    context = context,
+                    enabled = false,
+                    db = saved.attenuationDb,
+                    mode = saved.mode
+                )
+            }
         }
     }
 
