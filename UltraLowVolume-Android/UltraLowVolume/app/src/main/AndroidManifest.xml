@@ -35,6 +35,19 @@
         </service>
 
         <service
+            android:name=".VolumeKeyAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/volume_accessibility_service" />
+        </service>
+
+        <service
             android:name=".AttenuatorTileService"
             android:exported="true"
             android:icon="@drawable/ic_volume_whisper"
